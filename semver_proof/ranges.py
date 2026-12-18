@@ -346,9 +346,23 @@ def _desugar_tilde(partial, include_prerelease=False):
 
 
 def _desugar_hyphen(left, right, include_prerelease=False):
-    comparators = [Comparator(">=", left.floor(include_prerelease))]
+    # With include-prerelease on, a hyphen range widens both ends to admit
+    # prereleases of the endpoint cores: 1.2.3 - 2.0.0 becomes
+    # >=1.2.3-0 <2.0.1-0. An endpoint that already carries a prerelease
+    # stays exact. Found by the fresh oracle corpus, seed 20261220.
+    if include_prerelease and not left.prerelease:
+        floor = left.floor()
+        comparators = [Comparator(">=", _below(floor.major, floor.minor,
+                                               floor.patch))]
+    else:
+        comparators = [Comparator(">=", left.floor(include_prerelease))]
     if right.level == "full":
-        comparators.append(Comparator("<=", right.floor()))
+        if include_prerelease and not right.prerelease:
+            comparators.append(
+                Comparator("<", _below(right.major, right.minor,
+                                       right.patch + 1)))
+        else:
+            comparators.append(Comparator("<=", right.floor()))
     elif right.level in ("minor", "major"):
         comparators.append(Comparator("<", right.line_ceiling()))
     # A star on the right means no ceiling.
