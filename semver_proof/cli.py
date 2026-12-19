@@ -157,6 +157,11 @@ def _print_verify(result):
         for req in result["conflict_core"]:
             print("    requirement %d: %s  (desugared: %s)"
                   % (req["index"] + 1, req["text"], req["desugared"]))
+    for bad in result.get("invalid_candidates", []):
+        print(
+            "  candidate %s: not a valid version, excluded (%s)"
+            % (safe_quote(bad["input"]), bad["detail"])
+        )
 
 
 def main(argv=None):

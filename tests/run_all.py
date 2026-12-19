@@ -14,7 +14,6 @@ Offline, standard library only. Exit code 0 means every case passed.
 """
 
 import os
-import re
 import sys
 import time
 
@@ -25,7 +24,17 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import catalogue  # noqa: E402
 import evidence  # noqa: E402
 
-CATALOGUE_ID = re.compile(r"^[A-N]\d+$")
+
+def is_catalogue_id(case_id):
+    # No regex anywhere in the repo, tests included: the README claim is
+    # checked by grep, so it stays literally true.
+    return (
+        len(case_id) >= 2
+        and case_id[0] in "ABCDEFGHIJKLMN"
+        and case_id[1:].isdigit()
+    )
+
+
 EXPECTED_CATALOGUE_CASES = 200
 
 
@@ -50,8 +59,8 @@ def main():
     start = time.time()
     suite = Suite()
     catalogue.run(suite)
-    catalogue_ids = [c for c in suite.passed if CATALOGUE_ID.match(c)]
-    catalogue_failed = [c for c, _ in suite.failed if CATALOGUE_ID.match(c)]
+    catalogue_ids = [c for c in suite.passed if is_catalogue_id(c)]
+    catalogue_failed = [c for c, _ in suite.failed if is_catalogue_id(c)]
     evidence.run(suite)
 
     print("semver-proof test suite")

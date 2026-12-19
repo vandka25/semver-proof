@@ -370,16 +370,37 @@ def _desugar_hyphen(left, right, include_prerelease=False):
 
 
 def _parse_simple(token, original, include_prerelease=False):
+    # Foreign and stacked operators are refused by name, never translated.
+    # node-semver silently accepts some of these by dropping characters;
+    # a requirement that needs characters dropped is a typo until proven
+    # otherwise (round 2 token-soup differential, seed 20261221).
+    if token.startswith("~="):
+        raise SemverError(
+            "Invalid Range",
+            "~= is Python specifier syntax, not this grammar; "
+            "did you mean ~%s or >=%s?" % (token[2:], token[2:]),
+            original,
+        )
+    if token.startswith("~>"):
+        raise SemverError(
+            "Invalid Range",
+            "~> is Ruby pessimistic-operator syntax, not this grammar; "
+            "did you mean ~%s?" % token[2:],
+            original,
+        )
+    for stacked in ("==", "=>", "=<", "<>", "<==", ">==", ">>", "<<",
+                    "^^", "~~", "~^", "^~"):
+        if token.startswith(stacked):
+            raise SemverError(
+                "Invalid Range",
+                "stacked operators in %s are not this grammar; the "
+                "operators are <, >, <=, >=, =, ^ and ~, one per comparator"
+                % safe_quote(token),
+                original,
+            )
     if token.startswith("^"):
         return _desugar_caret(_parse_partial(token[1:], original), include_prerelease)
     if token.startswith("~"):
-        if token.startswith("~="):
-            raise SemverError(
-                "Invalid Range",
-                "~= is Python specifier syntax, not this grammar; "
-                "did you mean ~%s or >=%s?" % (token[2:], token[2:]),
-                original,
-            )
         return _desugar_tilde(_parse_partial(token[1:], original), include_prerelease)
     for op in _OPERATORS:
         if token.startswith(op):

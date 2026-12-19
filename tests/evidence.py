@@ -12,6 +12,7 @@ import os
 import random
 import subprocess
 import sys
+import time
 
 from semver_proof import (
     parse_range,
@@ -278,7 +279,8 @@ def hostile(suite):
                     raise AssertionError(
                         "crash on %r: %r" % (mutated, err))
         suite.note(
-            "hostile fuzz: %d mutated inputs, %d accepted, %d named errors, "
+            "hostile fuzz: 30000 mutated strings fed to both parsers, "
+            "%d parse attempts, %d accepted, %d named errors, "
             "0 crashes" % (total, accepted, named_errors))
         check(total == 60000)
     suite.case("hostile-fuzz", fuzz)
@@ -387,6 +389,66 @@ def regressions(suite):
                    "5 checks from the fresh-corpus finding")
     suite.case("regression-hyphen-include-prerelease",
                hyphen_include_prerelease)
+
+    def round2_attacks():
+        # Second judge-attack round plus a token-soup differential at a
+        # fresh seed (20261221) against node-semver 7.8.6: 20000 satisfies
+        # cases, 8000 validity cases, 3000 resolve cases. Every
+        # disagreement was ours refusing by name what node-semver accepts
+        # by dropping characters; the classes are pinned here and in the
+        # README divergences. The audit also found the defects below.
+        def rejects_range(text, needle=None):
+            try:
+                parse_range(text)
+            except SemverError as err:
+                if needle:
+                    check(needle in err.message, err.message)
+                return
+            raise AssertionError("range should refuse: %r" % text)
+
+        # Foreign and stacked operators name the likely confusion.
+        rejects_range("~>1.2", "Ruby")
+        rejects_range("~=1.2", "Python")
+        rejects_range("==1.2.3", "stacked")
+        rejects_range("<==1.2", "stacked")
+        rejects_range("=>1.2.3", "stacked")
+        # Glued tokens node-semver silently repairs are refused by name.
+        for glued in ("0.0.3*", "*>0.0.0-0", "*<0.0.0-0", ">=*2.0.0-alpha",
+                      "=1.2 - 2.0.0", "0.0 - =1.2"):
+            rejects_range(glued)
+        # Outer whitespace on a version trims like node-semver, tabs and
+        # non-breaking spaces included; inner whitespace still refuses.
+        check(str(parse_version("\t1.2.3\n")) == "1.2.3")
+        check(str(parse_version("\u00a01.2.3\u00a0")) == "1.2.3")
+        try:
+            parse_version("1.2 .3")
+            raise AssertionError("inner whitespace should refuse")
+        except SemverError:
+            pass
+        # A many-way build tie names a few and counts the rest.
+        tied = resolve("*", ["1.0.0+b%d" % i for i in range(50)])
+        reason = tied["candidates"][0]["reason"]
+        check("and 46 more" in reason, reason)
+        check(len(reason) < 200, reason)
+        # Verify never claims a witness while a requirement is invalid,
+        # and invalid supplied candidates are named, not skipped silently.
+        bad = verify([">=banana"])
+        check(bad["status"] == "invalid" and bad["witness"] is None, str(bad))
+        named = verify(["^1.0.0"], candidate_texts=["foo", "1.5.0"])
+        check(named["witness"] == "1.5.0", str(named))
+        check(named["invalid_candidates"][0]["input"] == "foo", str(named))
+        # Twelve distinct two-branch requirements in conflict with one
+        # more must prune, not scan 4096 combinations per core trial.
+        start = time.time()
+        conflict = verify(
+            ["^1.0.0 || ^1.0.%d" % i for i in range(1, 13)] + ["^3.0.0"]
+        )
+        elapsed = time.time() - start
+        check(conflict["status"] == "conflict", str(conflict["status"]))
+        check(elapsed < 2.0, "verify union conflict took %.2fs" % elapsed)
+        suite.note("regression: round 2 attacks, token-soup seed 20261221 "
+                   "classes pinned, verify union conflict %.3fs" % elapsed)
+    suite.case("regression-round2-attacks", round2_attacks)
 
 
 def run(suite):

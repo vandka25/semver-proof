@@ -96,10 +96,11 @@ with python3 tests/run_all.py.
    docs/BLIND-RUN.md. The second corpus, different seed, proves the fixes
    on unseen cases. Node is only used by tools/generate_oracle_corpus.js
    during the build; the suite reads the frozen JSON and needs no Node.
-2. Hostile input. 60000 mutated inputs (insert, delete, replace, duplicate
+2. Hostile input. 30000 mutated strings (insert, delete, replace, duplicate
    on valid versions and ranges, alphabet includes control characters,
-   shell metacharacters and non-ASCII): 7130 accepted, 52870 named errors,
-   0 crashes. Plus the 200-case catalogue, groups A to N, all passing.
+   shell metacharacters and non-ASCII), each fed to both parsers, 60000
+   parse attempts: 7130 accepted, 52870 named errors, 0 crashes. Plus the
+   200-case catalogue, groups A to N, all passing.
 3. Explanation coverage. 6154 of 6154 rejected candidates across both
    oracle resolve corpora carry a binding rejection reason that passes the
    independent certificate checker. A plain resolver gives 0 reasons. The
@@ -137,8 +138,11 @@ explanation and verify behaviour (M), hostile input (N).
 ## Divergences and leniencies, decided in advance
 
 - A leading v on a version and outer whitespace are accepted and
-  normalised. A space between an operator and its version, ">= 1.2.3",
-  is accepted. Both match node-semver.
+  normalised; whitespace includes tabs, newlines and non-breaking spaces,
+  in ranges as comparator separators too. A space between an operator
+  and its version, ">= 1.2.3", is accepted. An empty range means any
+  version, while an empty version is an error; context decides. All of
+  these match node-semver.
 - A numeric component after a wildcard, 1.x.3, is rejected by name.
   Silently discarding part of a requirement is worse than refusing it.
 - A dangling union operator, "1.2.3 ||" or "||" alone, is rejected.
@@ -147,6 +151,13 @@ explanation and verify behaviour (M), hostile input (N).
 - Stacked or foreign operators such as ~=1.2, ~>1.2 and [1.0,2.0) are
   rejected with an error that names the likely confusion. One grammar,
   implemented completely, nothing translated silently.
+- Glued tokens node-semver silently repairs by dropping characters,
+  such as 0.0.3*, *>0.0.0-0, <==1.2 and an operator on a hyphen endpoint
+  (=1.2 - 2.0.0), are rejected by name. Found by a token-soup differential
+  against node-semver at a fresh seed in the second attack round: 20000
+  satisfies cases, 8000 validity cases and 3000 resolve cases, with every
+  disagreement in this class or the documented ones above, and none where
+  both sides answered and differed.
 - Star-union collapse: in a union with a star branch, for example
   ~2.2.4-dev.0 || x.x.x, node-semver collapses the whole range to a star
   and loses the other branch's prerelease opening, so 2.2.4-rc-1 is
@@ -161,10 +172,13 @@ explanation and verify behaviour (M), hostile input (N).
 - No other ecosystem's range syntax. It is rejected, not translated.
 - Size limits: version input 256 characters, range input 8192 characters,
   at most 1024 comparators and 128 union branches after desugaring, at
-  most 64 identifiers in a prerelease or build part, numeric components
-  at most 2^53 - 1 (beyond that, comparison would stop being exact in
-  other tools, so we refuse instead of comparing approximately), at most
-  64 requirements per verify. Every limit refuses with a named error.
+  most 64 identifiers in a prerelease or build part, core and numeric
+  prerelease components at most 2^53 - 1 (beyond that, comparison would
+  stop being exact in other tools, so we refuse instead of comparing
+  approximately; build identifiers are never compared, so they are bounded
+  only by the length and count limits), at most 64 requirements per verify
+  and at most 4096 branch combinations across them after identical
+  requirements are deduplicated. Every limit refuses with a named error.
 - The conflict core is deletion-minimal: removing any one member makes it
   consistent. It is not guaranteed to be the smallest possible core by
   cardinality when several different cores exist.

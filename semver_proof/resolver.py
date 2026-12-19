@@ -14,8 +14,6 @@ a subset that is already inconsistent, and where removing any one member
 makes it consistent.
 """
 
-import itertools
-
 from .ranges import parse_range
 from .version import SemverError, Version, parse_version, safe_quote
 
@@ -48,7 +46,7 @@ def resolve(range_text, candidate_texts, include_prerelease=False,
         raise SemverError(
             "Invalid Version",
             "strict mode refuses the whole candidate list; invalid: %s" % names,
-            range_text,
+            None,
         )
 
     satisfying = []
@@ -82,9 +80,14 @@ def resolve(range_text, candidate_texts, include_prerelease=False,
                 if e is not entry and e["version"].compare(version) == 0
             ]
             if tied:
+                # Name a few, count the rest: a 100000-way build tie must
+                # not turn the reason into a second candidate list.
+                shown = ", ".join(tied[:3])
+                if len(tied) > 3:
+                    shown += " and %d more" % (len(tied) - 3)
                 reason += (
                     "; tied on precedence with %s because build metadata is "
-                    "ignored, first in input order wins" % ", ".join(tied)
+                    "ignored, first in input order wins" % shown
                 )
         elif entry["satisfies"]:
             status = "satisfying"
@@ -268,12 +271,37 @@ def _effective_bounds(branch_sets):
     return " ".join(parts)
 
 
+def _bounds_contradict(lower, upper):
+    """lower/upper are (version, strict) or None. True when no version can
+    sit between them, so a whole subtree of branch combinations is dead."""
+    if lower is None or upper is None:
+        return False
+    cmp = lower[0].compare(upper[0])
+    return cmp > 0 or (cmp == 0 and (lower[1] or upper[1]))
+
+
 def _consistent(parsed_ranges, include_prerelease):
-    """Return (witness, branch_sets) for some branch combination, or (None, None)."""
+    """Return (witness, branch_sets) for some branch combination, or (None, None).
+
+    Identical requirements are deduplicated first: they constrain nothing
+    twice. The branch search then goes depth-first, fewest branches first,
+    pruning any partial choice whose merged bounds already contradict.
+    Without the pruning, twelve two-branch requirements in conflict with
+    one more requirement took seconds of pool scans; with it, the single
+    branch requirement is placed first and every union branch dies at
+    depth two. The combination cap still refuses by name past 4096.
+    """
     if not parsed_ranges:
         return Version(0, 0, 0), []
-    combos = 1
+    unique = []
+    seen = set()
     for rng in parsed_ranges:
+        key = str(rng)
+        if key not in seen:
+            seen.add(key)
+            unique.append(rng)
+    combos = 1
+    for rng in unique:
         combos *= len(rng.sets)
     if combos > MAX_BRANCH_COMBOS:
         raise SemverError(
@@ -282,11 +310,37 @@ def _consistent(parsed_ranges, include_prerelease):
             % MAX_BRANCH_COMBOS,
             None,
         )
-    for combo in itertools.product(*[rng.sets for rng in parsed_ranges]):
-        witness = _combo_consistent(list(combo), include_prerelease)
-        if witness is not None:
-            return witness, list(combo)
-    return None, None
+    ordered = sorted(unique, key=lambda rng: len(rng.sets))
+
+    def search(index, chosen, lower, upper):
+        if index == len(ordered):
+            witness = _combo_consistent(chosen, include_prerelease)
+            return (witness, list(chosen)) if witness is not None else (None, None)
+        for branch in ordered[index].sets:
+            new_lower, new_upper = lower, upper
+            for comp in branch.comparators:
+                if comp.op in (">", ">=", "="):
+                    cand = (comp.version, comp.op == ">")
+                    if new_lower is None or cand[0].compare(new_lower[0]) > 0 or (
+                        cand[0].compare(new_lower[0]) == 0 and cand[1]
+                    ):
+                        new_lower = cand
+                if comp.op in ("<", "<=", "="):
+                    cand = (comp.version, comp.op == "<")
+                    if new_upper is None or cand[0].compare(new_upper[0]) < 0 or (
+                        cand[0].compare(new_upper[0]) == 0 and cand[1]
+                    ):
+                        new_upper = cand
+            if _bounds_contradict(new_lower, new_upper):
+                continue
+            witness, combo = search(
+                index + 1, chosen + [branch], new_lower, new_upper
+            )
+            if witness is not None:
+                return witness, combo
+        return None, None
+
+    return search(0, [], None, None)
 
 
 def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
@@ -303,6 +357,7 @@ def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
             "detail": "no requirements supplied; nothing to check",
             "requirements": [],
             "invalid": [],
+            "invalid_candidates": [],
             "witness": None,
             "overlap": None,
             "conflict_core": [],
@@ -318,19 +373,32 @@ def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
                 {"index": index, "input": text, "error": err.kind,
                  "detail": err.message}
             )
-    witness, combo = _consistent(
-        [p["range"] for p in parsed], include_prerelease
-    )
+    # The conflict-core deletion loop re-asks about overlapping subsets;
+    # memoise by desugared form so each distinct subset is searched once.
+    cache = {}
+
+    def consistent(ranges):
+        key = tuple(sorted(str(rng) for rng in ranges))
+        if key not in cache:
+            cache[key] = _consistent(ranges, include_prerelease)
+        return cache[key]
+
+    witness, combo = consistent([p["range"] for p in parsed])
     supplied_witness = None
+    invalid_candidates = []
     if candidate_texts:
         for text in candidate_texts:
             try:
                 candidate = parse_version(text)
-            except SemverError:
+            except SemverError as err:
+                invalid_candidates.append(
+                    {"input": text, "error": err.kind, "detail": err.message}
+                )
                 continue
-            if all(p["range"].satisfies(candidate) for p in parsed):
+            if supplied_witness is None and all(
+                p["range"].satisfies(candidate) for p in parsed
+            ):
                 supplied_witness = str(candidate)
-                break
 
     result = {
         "requirements": [
@@ -338,6 +406,7 @@ def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
             for p in parsed
         ],
         "invalid": invalid,
+        "invalid_candidates": invalid_candidates,
         "include_prerelease": include_prerelease,
         "witness": supplied_witness or (str(witness) if witness else None),
         "witness_from_candidates": supplied_witness is not None,
@@ -356,9 +425,7 @@ def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
         core = list(parsed)
         for entry in list(core):
             trial = [p for p in core if p is not entry]
-            trial_witness, _ = _consistent(
-                [p["range"] for p in trial], include_prerelease
-            )
+            trial_witness, _ = consistent([p["range"] for p in trial])
             if trial_witness is None:
                 core = trial
         result["conflict_core"] = [
@@ -373,9 +440,11 @@ def verify(requirement_texts, candidate_texts=None, include_prerelease=False):
             "the rest were still checked against each other" % len(invalid)
         )
         result["consistent_subset"] = witness is not None
-        if witness is None:
-            result["witness"] = None
-            result["overlap"] = None
+        # No witness is claimed while a requirement is invalid: a witness
+        # for the parseable subset would read as a witness for the whole.
+        result["witness"] = None
+        result["witness_from_candidates"] = False
+        result["overlap"] = None
         return result
     core = result["conflict_core"]
     result["status"] = "conflict"

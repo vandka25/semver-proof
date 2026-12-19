@@ -50,7 +50,9 @@ def _check_hygiene(text, kind):
         )
     for ch in text:
         code = ord(ch)
-        if code < 0x20 or code == 0x7F:
+        # Tab and newline are whitespace, handled by the outer-trim and
+        # inner-whitespace rules in parse_version; other controls refuse.
+        if (code < 0x20 and ch not in "\t\n\r") or code == 0x7F:
             raise SemverError(
                 kind,
                 "control characters are not allowed in a version or range",
@@ -193,7 +195,9 @@ def parse_version(text):
         raise SemverError("Invalid Version", "a version must be text", text)
     _check_hygiene(text, "Invalid Version")
     original = text
-    stripped = text.strip(" \t")
+    # Outer whitespace is trimmed, as node-semver does: spaces, tabs,
+    # newlines, and other Unicode spaces. Inner whitespace still refuses.
+    stripped = text.strip()
     if stripped == "":
         raise SemverError(
             "Invalid Version",
