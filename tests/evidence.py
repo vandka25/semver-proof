@@ -240,8 +240,17 @@ def explanation(suite):
         truncated = []
         ok, _ = verify_certificate(truncated, "^1.0.0", "2.0.0")
         check(not ok, "a certificate missing branches must fail")
+        # Checkpoint hour 24 mutation audit: corrupting the comparator
+        # field of a gate binding passed, because the checker never
+        # read that field for gate reasons. It is checked now.
+        gate_lying = copy.deepcopy(certs["1.9.0-beta"])
+        check(gate_lying[0]["binding"]["kind"] == "prerelease-gate")
+        gate_lying[0]["binding"]["comparator"] = ">=999.0.0"
+        ok, problems = verify_certificate(gate_lying, "^1.0.0", "1.9.0-beta")
+        check(not ok and problems,
+              "a lying comparator on a gate binding must fail the checker")
         suite.note("explanation checker: honest certificate passes, "
-                   "3 corrupted certificates fail")
+                   "4 corrupted certificates fail")
     suite.case("explanation-checker-can-fail", corrupted)
 
 
@@ -449,6 +458,31 @@ def regressions(suite):
         suite.note("regression: round 2 attacks, token-soup seed 20261221 "
                    "classes pinned, verify union conflict %.3fs" % elapsed)
     suite.case("regression-round2-attacks", round2_attacks)
+
+    def hyphen_note_scope():
+        # Checkpoint hour 24, attack 1 re-run: the hyphen-trap note also
+        # fired on >1.2.3-alpha.3, an ordinary comparator whose
+        # prerelease is not a second version. A note that explains the
+        # wrong thing is worse than no note, so it now fires only when
+        # the whole range is one version with a version-shaped tag.
+        def cli_check(range_text, candidate):
+            proc = subprocess.run(
+                [sys.executable, "-m", "semver_proof", "check",
+                 range_text, candidate],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            check("Traceback" not in proc.stdout + proc.stderr)
+            return proc.stdout
+
+        trap = cli_check("1.2.3-2.3.4", "1.5.0")
+        check("not as a hyphen range" in trap, trap)
+        check("write 1.2.3 - 2.3.4 with spaces" in trap, trap)
+        for ordinary in (">1.2.3-alpha.3", "^1.2.3-beta", "=1.2.3-alpha"):
+            out = cli_check(ordinary, "1.2.4-alpha")
+            check("hyphen range" not in out, out)
+        suite.note("regression: hyphen-trap note scoped to the trap "
+                   "shape, 5 CLI checks from checkpoint hour 24")
+    suite.case("regression-hyphen-note-scope", hyphen_note_scope)
 
 
 def run(suite):

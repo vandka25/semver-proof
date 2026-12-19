@@ -104,9 +104,9 @@ with python3 tests/run_all.py.
 3. Explanation coverage. 6154 of 6154 rejected candidates across both
    oracle resolve corpora carry a binding rejection reason that passes the
    independent certificate checker. A plain resolver gives 0 reasons. The
-   checker is itself tested: an honest certificate passes and 3 corrupted
+   checker is itself tested: an honest certificate passes and 4 corrupted
    certificates (lying comparator, gate claimed for a release, missing
-   branch) fail.
+   branch, lying comparator on a gate binding) fail.
 
 Supporting properties, same command: ordering over 400 versions with 3160
 pairs and 2000 triples, round-trip 2000 of 2000, resolution invariants over

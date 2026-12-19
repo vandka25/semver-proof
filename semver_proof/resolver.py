@@ -175,7 +175,16 @@ def verify_certificate(certificate, range_text, candidate_text,
                     % (comparator_text, candidate)
                 )
         elif binding.get("kind") == "prerelease-gate":
-            if include_prerelease:
+            # A gate binding names its whole branch in the comparator
+            # field. Checkpoint hour 24 mutation audit: a lying value
+            # there passed unchecked, so the field is verified too.
+            if binding.get("comparator") != str(branch):
+                problems.append(
+                    "gate binding names comparator %s, branch is %s"
+                    % (safe_quote(binding.get("comparator")),
+                       safe_quote(str(branch)))
+                )
+            elif include_prerelease:
                 problems.append("gate claimed while include-prerelease is on")
             elif not candidate.prerelease:
                 problems.append("gate claimed for a release candidate")

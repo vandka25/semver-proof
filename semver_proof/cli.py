@@ -86,13 +86,26 @@ class _Args:
 
 def _hyphen_note(range_text):
     """The classic trap, named: 1.2.3-2.3.4 with no spaces around the
-    hyphen is one version with a prerelease, not a hyphen range."""
+    hyphen is one version with a prerelease, not a hyphen range. The
+    note fires only for that shape, a bare version whose prerelease
+    itself looks like a version. A comparator such as >1.2.3-alpha.3
+    carries an ordinary prerelease and gets no note."""
     stripped = range_text.strip()
-    if " " not in stripped and "\t" not in stripped and "-" in stripped:
+    if " " in stripped or "\t" in stripped:
+        return None
+    try:
+        version = parse_version(stripped)
+    except SemverError:
+        return None
+    if len(version.prerelease) >= 2 and all(
+        ident.isdigit() for ident in version.prerelease
+    ):
+        core = "%d.%d.%d" % version.core
+        tail = ".".join(version.prerelease)
         return (
             "no spaces around the hyphen, so this was read as a single "
             "version with a prerelease tag, not as a hyphen range; "
-            "write 1.2.3 - 2.3.4 with spaces for a range"
+            "write %s - %s with spaces for a range" % (core, tail)
         )
     return None
 
