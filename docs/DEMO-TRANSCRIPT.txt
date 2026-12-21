@@ -1,0 +1,47 @@
+$ git clone https://github.com/vandka25/semver-proof
+$ python3 tests/run_all.py
+semver-proof test suite
+catalogue: 200 of 200 cases passed (groups A to N)
+100000-candidate resolve: 0.555s
+regression: hyphen include-prerelease widening, 5 checks from the fresh-corpus finding
+regression: round 2 attacks, token-soup seed 20261221 classes pinned, verify union conflict 0.001s
+regression: hyphen-trap note scoped to the trap shape, 5 CLI checks from checkpoint hour 24
+property ordering: 400 versions, 3160 pairs, 2000 triples
+property round-trip: 2000 of 2000 versions
+property resolution: 840 trials over 7 ranges
+oracle satisfies (frozen, seed 20261219): agree 5999 of 6000, documented divergence 1, unexplained 0
+oracle compare (frozen): agree 1500 of 1500
+oracle resolve (frozen): agree 600 of 600, documented divergence 0, unexplained 0
+oracle satisfies (fresh, seed 20261220): agree 5999 of 6000, documented divergence 1, unexplained 0
+oracle compare (fresh): agree 1500 of 1500
+oracle resolve (fresh): agree 600 of 600, documented divergence 0, unexplained 0
+explanation coverage: 6154 of 6154 rejected candidates carry a binding reason that passes the independent checker (a plain resolver gives 0)
+explanation checker: honest certificate passes, 4 corrupted certificates fail
+hostile fuzz: 30000 mutated strings fed to both parsers, 60000 parse attempts, 7130 accepted, 52870 named errors, 0 crashes
+verify property: 300 requirement sets, 122 consistent with a checked witness, 178 conflicts with a checked minimal core
+cli exit codes: 0, 2, 3, 4, 5, 64 all exercised
+cases: 219 passed, 0 failed, 5.28s
+
+$ python3 -m semver_proof resolve '^1.2.0' 1.2.3 1.9.0 2.0.0-beta 1.10.0-alpha 0.9.9
+range: ^1.2.0
+desugared: >=1.2.0 <2.0.0-0
+mode: highest satisfying, prerelease gate on, candidate list lenient
+winner: 1.9.0
+  1.2.3: satisfies, but ranks below the winner 1.9.0
+  1.9.0: highest satisfying version
+  2.0.0-beta: rejected; certificate below
+    branch >=1.2.0 <2.0.0-0 rejects it: 2.0.0-beta does not satisfy <2.0.0-0
+  1.10.0-alpha: rejected; certificate below
+    branch >=1.2.0 <2.0.0-0 rejects it: 1.10.0-alpha carries a prerelease tag, and no comparator in this branch has core 1.10.0 with a prerelease tag, so the prerelease gate excludes it
+  0.9.9: rejected; certificate below
+    branch >=1.2.0 <2.0.0-0 rejects it: 0.9.9 does not satisfy >=1.2.0
+
+$ python3 -m semver_proof verify '^1.0.0' '~1.5.0' '^2.0.0'
+requirement 1: ^1.0.0  (desugared: >=1.0.0 <2.0.0-0)
+requirement 2: ~1.5.0  (desugared: >=1.5.0 <1.6.0-0)
+requirement 3: ^2.0.0  (desugared: >=2.0.0 <3.0.0-0)
+result: conflict
+  no version satisfies every requirement; the 2 requirement(s) in the conflict core already conflict on their own, and removing any one of them makes the rest consistent
+  minimal conflict core:
+    requirement 2: ~1.5.0  (desugared: >=1.5.0 <1.6.0-0)
+    requirement 3: ^2.0.0  (desugared: >=2.0.0 <3.0.0-0)
