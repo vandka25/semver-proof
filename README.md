@@ -112,8 +112,10 @@ Supporting properties, same command: ordering over 400 versions with 3160
 pairs and 2000 triples, round-trip 2000 of 2000, resolution invariants over
 840 trials, verify minimality over 300 requirement sets (122 consistent
 with a checked witness, 178 conflicts with a checked minimal core), and a
-100000-candidate resolve in about 0.6 seconds on the build machine; the
-suite prints its own timing each run.
+100000-candidate resolve in about 0.6 seconds on the build machine for the
+suite shape, which contains duplicates; 100000 fully unique candidates took
+a median of 1.63 seconds in the hour 36 checkpoint. The suite prints its
+own timing each run.
 
 ## Rubric map
 
